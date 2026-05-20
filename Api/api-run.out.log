@@ -1,0 +1,240 @@
+Using launch settings from C:\Users\PAOLA\Downloads\Ingenieria Software2\Practica2\Api\Properties\launchSettings.json...
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT COUNT(*) FROM "sqlite_master" WHERE "type" = 'table' AND "rootpage" IS NOT NULL;
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM "Usuarios" AS "u")
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://localhost:5169
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Development
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: C:\Users\PAOLA\Downloads\Ingenieria Software2\Practica2\Api
+warn: Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware[3]
+      Failed to determine the https port for redirect.
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
+      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
+      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "t"."Nombre"
+      FROM (
+          SELECT DISTINCT "c"."Nombre"
+          FROM "Categorias" AS "c"
+      ) AS "t"
+      ORDER BY "t"."Nombre"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "t"."Nombre"
+      FROM (
+          SELECT DISTINCT "c"."Nombre"
+          FROM "Categorias" AS "c"
+      ) AS "t"
+      ORDER BY "t"."Nombre"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "t"."Nombre"
+      FROM (
+          SELECT DISTINCT "c"."Nombre"
+          FROM "Categorias" AS "c"
+      ) AS "t"
+      ORDER BY "t"."Nombre"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "t"."Nombre"
+      FROM (
+          SELECT DISTINCT "c"."Nombre"
+          FROM "Categorias" AS "c"
+      ) AS "t"
+      ORDER BY "t"."Nombre"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "t"."Nombre"
+      FROM (
+          SELECT DISTINCT "c"."Nombre"
+          FROM "Categorias" AS "c"
+      ) AS "t"
+      ORDER BY "t"."Nombre"
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
+      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
+      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "t"."Nombre"
+      FROM (
+          SELECT DISTINCT "c"."Nombre"
+          FROM "Categorias" AS "c"
+      ) AS "t"
+      ORDER BY "t"."Nombre"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
+      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
+      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
+      Received HTTP response headers after 2175.1152ms - 429
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
+      End processing HTTP request after 2186.0347ms - 429
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
+      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
+      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
+      Received HTTP response headers after 2058.2191ms - 429
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
+      End processing HTTP request after 2058.4117ms - 429
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
+      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
+      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
+      Received HTTP response headers after 1516.5639ms - 429
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
+      End processing HTTP request after 1516.7246ms - 429
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
+      Received HTTP response headers after 2275.6154ms - 429
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
+      End processing HTTP request after 2275.789ms - 429
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
+      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
+      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "t"."Nombre"
+      FROM (
+          SELECT DISTINCT "c"."Nombre"
+          FROM "Categorias" AS "c"
+      ) AS "t"
+      ORDER BY "t"."Nombre"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "t"."Nombre"
+      FROM (
+          SELECT DISTINCT "c"."Nombre"
+          FROM "Categorias" AS "c"
+      ) AS "t"
+      ORDER BY "t"."Nombre"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
+      Received HTTP response headers after 1623.6785ms - 429
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
+      End processing HTTP request after 1623.8964ms - 429
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
+      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
+      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
+      Received HTTP response headers after 1623.2766ms - 429
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
+      End processing HTTP request after 1623.4357ms - 429
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (4ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
+      FROM "Productos" AS "p"
+      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
+      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
+      WHERE "p"."Activo"

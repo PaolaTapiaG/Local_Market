@@ -1,0 +1,3 @@
+namespace Dominio.Entities;
+
+public sealed record GeoPoint(double Latitude, double Longitude);
