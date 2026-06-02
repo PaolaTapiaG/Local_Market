@@ -730,14 +730,39 @@ git add .
 git commit -m "Actualizar proyecto Mercado Local"
 git push origin main
 ```
+## Despliegue del sistema
 
-## Despliegue
+El sistema fue desplegado utilizando servicios en la nube para separar frontend, backend y base de datos.
 
-El frontend puede desplegarse en Vercel. El backend puede ejecutarse localmente o desplegarse en servicios como Railway, Render o Azure. Para fines académicos, puede indicarse que el frontend fue desplegado y que el backend funciona en entorno local con PostgreSQL.
+### URLs del proyecto
 
-## Estado del proyecto
+* Frontend: https://local-market-neon.vercel.app
+* Backend API: https://localmarket-production-426e.up.railway.app
+* Endpoint de prueba: https://localmarket-production-426e.up.railway.app/api/portal/resumen
 
-El sistema se encuentra en desarrollo académico y contiene los módulos principales de comprador, vendedor, API, backend, base de datos, pruebas, geolocalización y pago local simulado.
+### Arquitectura de despliegue
+
+* Frontend React/Vite desplegado en Vercel.
+* Backend ASP.NET Core desplegado en Railway mediante Dockerfile.
+* Base de datos PostgreSQL alojada en Railway.
+* La conexión entre frontend y backend se realiza mediante la variable de entorno `VITE_API_BASE_URL`.
+* La conexión entre backend y PostgreSQL se realiza mediante variables de entorno en Railway.
+
+### Variables de entorno principales
+
+Frontend en Vercel:
+
+```env
+VITE_API_BASE_URL=https://localmarket-production-426e.up.railway.app/api
+```
+
+Backend en Railway:
+
+```env
+ASPNETCORE_ENVIRONMENT=Production
+ASPNETCORE_URLS=http://+:${PORT}
+ConnectionStrings__MarketplacePostgres=Configurada en Railway
+```
 
 ## Autora
 
