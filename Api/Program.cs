@@ -31,7 +31,8 @@ builder.Services.AddCors(options =>
                 "http://localhost:5175",
                 "http://127.0.0.1:5175",
                 "http://localhost:4173",
-                "http://127.0.0.1:4173")
+                "http://127.0.0.1:4173",
+                "https://local-market-neon.vercel.app")
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
