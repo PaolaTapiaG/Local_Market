@@ -17,9 +17,11 @@ public sealed class PaymentTransaction
     public required string ProviderName { get; init; }
     public required string PaymentUrl { get; init; }
     public required string QrUrl { get; init; }
-    public required string Status { get; init; }
+    public string Status { get; private set; } = "Pendiente";
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset ExpiresAt { get; init; }
+    public DateTimeOffset? CompletedAt { get; private set; }
+    public string? FailureReason { get; private set; }
 
     public static PaymentTransaction FromPayment(Guid productId, PaymentOrder order, PaymentConfirmation confirmation)
     {
@@ -45,4 +47,64 @@ public sealed class PaymentTransaction
             ExpiresAt = confirmation.ExpiresAt
         };
     }
+
+    public static PaymentTransaction FromPersistence(
+        Guid id,
+        Guid productId,
+        string customerName,
+        string customerEmail,
+        string customerAddress,
+        string productName,
+        string vendorName,
+        decimal productAmount,
+        decimal deliveryAmount,
+        decimal totalAmount,
+        string currency,
+        string paymentReference,
+        string providerName,
+        string paymentUrl,
+        string qrUrl,
+        string status,
+        DateTimeOffset createdAt,
+        DateTimeOffset expiresAt)
+    {
+        return new PaymentTransaction
+        {
+            Id = id,
+            ProductId = productId,
+            CustomerName = customerName,
+            CustomerEmail = customerEmail,
+            CustomerAddress = customerAddress,
+            ProductName = productName,
+            VendorName = vendorName,
+            ProductAmount = productAmount,
+            DeliveryAmount = deliveryAmount,
+            TotalAmount = totalAmount,
+            Currency = currency,
+            PaymentReference = paymentReference,
+            ProviderName = providerName,
+            PaymentUrl = paymentUrl,
+            QrUrl = qrUrl,
+            Status = status,
+            CreatedAt = createdAt,
+            ExpiresAt = expiresAt
+        };
+    }
+    
+    public void MarkAsCompleted()
+    {
+        if (!CanBeCompleted)
+            throw new InvalidOperationException("La transacción no puede ser completada");
+            
+        Status = "Completado";
+        CompletedAt = DateTimeOffset.UtcNow;
+    }
+    
+    public void MarkAsFailed(string reason)
+    {
+        Status = "Fallido";
+        FailureReason = reason;
+    }
+    
+    public bool CanBeCompleted => Status == "Pendiente" && DateTimeOffset.UtcNow <= ExpiresAt;
 }

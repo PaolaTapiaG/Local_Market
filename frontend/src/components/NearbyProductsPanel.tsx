@@ -1,5 +1,7 @@
 import type { ProductoMarketplace } from '../types/marketplace'
-import { Badge, SectionHeader, cx } from './ui'
+import { apiBaseUrl } from '../services/apiClient'
+import { getImageErrorHandler, resolveImageUrl } from '../utils/imageUrlResolver'
+import { Badge, SectionHeader, Spinner, cx, selectableVariants, theme } from './ui'
 
 type PanelProductosCercanosProps = {
   productos: ProductoMarketplace[]
@@ -24,12 +26,14 @@ export function PanelProductosCercanos({
       {cargando ? (
         <div className="flex items-center justify-center py-12">
           <div className="text-center">
-            <div className="mb-3 inline-block h-10 w-10 animate-spin rounded-full border-4 border-purple-200 border-t-purple-600"></div>
+            <div className="mb-3">
+              <Spinner size="md" color="purple" />
+            </div>
             <p className="text-gray-500">Cargando productos cercanos...</p>
           </div>
         </div>
       ) : productos.length === 0 ? (
-        <div className="rounded-lg border-2 border-dashed border-purple-200 bg-purple-50 px-6 py-12 text-center">
+        <div className={cx('rounded-lg border-2 border-dashed px-6 py-12 text-center', theme.borderLight, theme.gradientBadge)}>
           <p className="text-gray-600">No hay productos cercanos en este momento</p>
         </div>
       ) : (
@@ -62,17 +66,18 @@ function ProductCard({
       className={cx(
         'group cursor-pointer overflow-hidden rounded-xl border-2 transition-all duration-200',
         isSelected
-          ? 'border-purple-600 bg-purple-50 shadow-lg shadow-purple-600/20'
-          : 'border-purple-200/50 bg-white hover:border-purple-300 hover:shadow-md hover:shadow-purple-600/10',
+          ? selectableVariants.selected
+          : cx(theme.borderLight, 'bg-white', theme.hoverCard),
       )}
       onClick={onClick}
     >
       <div className="grid gap-4 p-4 md:grid-cols-[140px_1fr]">
-        <div className="relative overflow-hidden rounded-lg bg-linear-to-br from-purple-100 to-purple-50">
+        <div className={cx('relative overflow-hidden rounded-lg', theme.gradientImage)}>
           <img
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
-            src={producto.imagenUrl}
+            src={resolveImageUrl(producto.imagenUrl, apiBaseUrl)}
             alt={producto.nombreProducto}
+            onError={getImageErrorHandler()}
           />
           <div className="absolute inset-0 bg-linear-to-t from-black/10 to-transparent"></div>
         </div>
@@ -110,7 +115,7 @@ function ProductCard({
               {producto.etiquetas.slice(0, 2).map((etiqueta) => (
                 <span
                   key={etiqueta}
-                  className="rounded-full bg-linear-to-r from-purple-100 to-purple-50 px-2 py-1 text-xs font-medium text-purple-700"
+                  className={cx('rounded-full px-2 py-1 text-xs font-medium text-purple-700', theme.gradientBadge)}
                 >
                   {etiqueta}
                 </span>
@@ -127,5 +132,6 @@ function ProductCard({
     </article>
   )
 }
+
 
 export const NearbyProductsPanel = PanelProductosCercanos

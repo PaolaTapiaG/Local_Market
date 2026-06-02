@@ -15,18 +15,19 @@ public static class DependencyInjection
     {
         services.Configure<OpenStreetMapOptions>(configuration.GetSection(OpenStreetMapOptions.SectionName));
         services.Configure<LocalQrPaymentOptions>(configuration.GetSection(LocalQrPaymentOptions.SectionName));
-        services.AddDbContext<MarketplaceDbContext>(options =>
+        services.AddDbContext<MarketplacePgDbContext>(options =>
         {
-            options.UseSqlite(configuration.GetConnectionString("MarketplaceDb"));
+            options.UseNpgsql(configuration.GetConnectionString("MarketplacePostgres"));
         });
         services.AddScoped<IMarketplaceRepository, EfMarketplaceRepository>();
+        services.AddScoped<IProductPublicationRepository, EfProductPublicationRepository>();
         services.AddScoped<IPaymentTransactionRepository, EfPaymentTransactionRepository>();
         services.AddHttpClient<IGeolocationService, NominatimGeolocationService>((provider, httpClient) =>
         {
             var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<OpenStreetMapOptions>>().Value;
             httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(options.UserAgent);
         });
-        services.AddScoped<ILocalPaymentGateway, SimulatedLocalQrPaymentGateway>();
+        services.AddScoped<ILocalPaymentGateway, LocalQrPaymentGateway>();
 
         return services;
     }

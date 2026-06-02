@@ -1,6 +1,7 @@
 using Aplication.Contracts;
 using Aplication.DTOs;
 using Dominio.Entities;
+using Dominio.Utils;
 
 namespace Aplication.Services;
 
@@ -16,7 +17,7 @@ public sealed class CheckoutService(
             ?? throw new KeyNotFoundException("No se encontro el producto seleccionado.");
 
         var customerLocation = ResolveCustomerLocation(request);
-        var distanceKm = CalculateDistanceKm(customerLocation, product.Location);
+        var distanceKm = GeoCalculator.CalculateDistanceKm(customerLocation, product.Location);
         var isPickup = IsPickup(request.DeliveryMode);
         var delivery = isPickup
             ? new DeliveryEstimate
@@ -33,9 +34,10 @@ public sealed class CheckoutService(
         {
             CustomerName = request.CustomerName,
             CustomerEmail = string.IsNullOrWhiteSpace(request.CustomerEmail)
-                ? "cliente.demo@marketplace.local"
+                ? "comprador@mercadolocal.tarija.bo"
                 : request.CustomerEmail,
             CustomerAddress = request.CustomerAddress,
+            CustomerPhone = request.CustomerPhone ?? "555-0000",
             ProductName = product.Name,
             VendorName = product.VendorName,
             DeliveryMode = deliveryMode,
@@ -82,22 +84,4 @@ public sealed class CheckoutService(
             || string.Equals(deliveryMode, "pickup", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static double CalculateDistanceKm(GeoPoint origin, GeoPoint destination)
-    {
-        const double EarthRadiusKm = 6371d;
-
-        var latitudeDelta = DegreesToRadians(destination.Latitude - origin.Latitude);
-        var longitudeDelta = DegreesToRadians(destination.Longitude - origin.Longitude);
-        var originLatitude = DegreesToRadians(origin.Latitude);
-        var destinationLatitude = DegreesToRadians(destination.Latitude);
-
-        var a =
-            Math.Pow(Math.Sin(latitudeDelta / 2d), 2d) +
-            (Math.Cos(originLatitude) * Math.Cos(destinationLatitude) * Math.Pow(Math.Sin(longitudeDelta / 2d), 2d));
-
-        var c = 2d * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1d - a));
-        return EarthRadiusKm * c;
-    }
-
-    private static double DegreesToRadians(double degrees) => degrees * (Math.PI / 180d);
 }

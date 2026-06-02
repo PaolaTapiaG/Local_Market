@@ -1,12 +1,458 @@
-Using launch settings from C:\Users\PAOLA\Downloads\Ingenieria Software2\Practica2\Api\Properties\launchSettings.json...
+Using launch settings from .\Api\Properties\launchSettings.json...
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT COUNT(*) FROM "sqlite_master" WHERE "type" = 'table' AND "rootpage" IS NOT NULL;
+      Executed DbCommand (55ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT CASE WHEN COUNT(*) = 0 THEN FALSE ELSE TRUE END
+FROM pg_class AS cls
+JOIN pg_namespace AS ns ON ns.oid = cls.relnamespace
+WHERE
+        cls.relkind IN ('r', 'v', 'm', 'f', 'p') AND
+        ns.nspname NOT IN ('pg_catalog', 'information_schema') AND
+        -- Exclude tables which are members of PG extensions
+        NOT EXISTS (
+            SELECT 1 FROM pg_depend WHERE
+                classid=(
+                    SELECT cls.oid
+                    FROM pg_class AS cls
+                             JOIN pg_namespace AS ns ON ns.oid = cls.relnamespace
+                    WHERE relname='pg_class' AND ns.nspname='pg_catalog'
+                ) AND
+                objid=cls.oid AND
+                deptype IN ('e', 'x')
+        )
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (18ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      ALTER TABLE usuarios
+ADD COLUMN IF NOT EXISTS password_hash VARCHAR(128) NOT NULL DEFAULT '',
+ADD COLUMN IF NOT EXISTS foto_perfil_url TEXT;
+
+ALTER TABLE pagos
+ADD COLUMN IF NOT EXISTS codigo_qr TEXT,
+ADD COLUMN IF NOT EXISTS fecha_confirmado TIMESTAMP,
+ADD COLUMN IF NOT EXISTS observacion TEXT;
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_name = 'pagos' AND column_name = 'codigo_qr_simulado'
+    ) THEN
+        EXECUTE 'UPDATE pagos SET codigo_qr = codigo_qr_simulado WHERE codigo_qr IS NULL AND codigo_qr_simulado IS NOT NULL';
+    END IF;
+END $$;
+
+ALTER TABLE resenas
+ADD COLUMN IF NOT EXISTS fecha_resena TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+DO $$
+BEGIN
+    IF to_regclass('public.entregas') IS NOT NULL THEN
+        ALTER TABLE entregas DROP CONSTRAINT IF EXISTS chk_estado_entrega;
+        ALTER TABLE entregas ADD CONSTRAINT chk_estado_entrega
+        CHECK (estado_entrega IN ('PENDIENTE', 'PREPARANDO', 'EN_CAMINO', 'ENTREGADO', 'RECOGIDO', 'CANCELADO'));
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS carritos (
+    id_carrito BIGSERIAL PRIMARY KEY,
+    id_usuario BIGINT NOT NULL REFERENCES usuarios(id_usuario) ON DELETE CASCADE,
+    estado VARCHAR(20) NOT NULL DEFAULT 'ACTIVO',
+    fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_carrito_estado CHECK (estado IN ('ACTIVO', 'CERRADO', 'ABANDONADO'))
+);
+
+CREATE TABLE IF NOT EXISTS carrito_detalles (
+    id_carrito_detalle BIGSERIAL PRIMARY KEY,
+    id_carrito BIGINT NOT NULL REFERENCES carritos(id_carrito) ON DELETE CASCADE,
+    id_producto BIGINT NOT NULL REFERENCES productos(id_producto) ON DELETE RESTRICT,
+    cantidad INTEGER NOT NULL,
+    precio_unitario NUMERIC(10, 2) NOT NULL,
+    subtotal NUMERIC(10, 2) NOT NULL,
+    CONSTRAINT chk_carrito_cantidad CHECK (cantidad > 0),
+    CONSTRAINT chk_carrito_precio CHECK (precio_unitario >= 0),
+    CONSTRAINT chk_carrito_subtotal CHECK (subtotal >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS sesiones_usuario (
+    id_sesion BIGSERIAL PRIMARY KEY,
+    id_usuario BIGINT NOT NULL REFERENCES usuarios(id_usuario) ON DELETE CASCADE,
+    token_sesion VARCHAR(160) NOT NULL UNIQUE,
+    rol_activo VARCHAR(50) NOT NULL,
+    fecha_inicio TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_expiracion TIMESTAMP NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'ACTIVA',
+    CONSTRAINT chk_sesion_estado CHECK (estado IN ('ACTIVA', 'CERRADA', 'EXPIRADA'))
+);
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (4ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      UPDATE usuarios
+SET estado = 'ACTIVO'
+WHERE estado = 'ACTIVA';
+
+UPDATE metodos_pago
+SET estado = 'ACTIVO'
+WHERE estado = 'ACTIVA';
+
+UPDATE producto_imagenes
+SET url_imagen = '/productos/sin-imagen.svg'
+WHERE url_imagen ILIKE 'data:image/%';
+
+DO $$
+DECLARE qr_target BIGINT;
+BEGIN
+    SELECT id_metodo_pago INTO qr_target
+    FROM metodos_pago
+    WHERE nombre_metodo = 'QR LOCAL'
+       OR UPPER(nombre_metodo) IN ('QR SIMULADO', 'QR LOCAL SIMULADO')
+    ORDER BY CASE WHEN nombre_metodo = 'QR LOCAL' THEN 0 ELSE 1 END, id_metodo_pago
+    LIMIT 1;
+
+    IF qr_target IS NOT NULL THEN
+        UPDATE pagos
+        SET id_metodo_pago = qr_target
+        WHERE id_metodo_pago IN (
+            SELECT id_metodo_pago
+            FROM metodos_pago
+            WHERE UPPER(nombre_metodo) IN ('QR SIMULADO', 'QR LOCAL SIMULADO')
+        );
+
+        DELETE FROM metodos_pago
+        WHERE id_metodo_pago <> qr_target
+          AND UPPER(nombre_metodo) IN ('QR SIMULADO', 'QR LOCAL SIMULADO');
+
+        UPDATE metodos_pago
+        SET nombre_metodo = 'QR LOCAL',
+            descripcion = 'Pago local mediante codigo QR para compradores en Tarija.',
+            estado = 'ACTIVO'
+        WHERE id_metodo_pago = qr_target;
+    END IF;
+END $$;
+
+DO $$
+DECLARE cash_target BIGINT;
+BEGIN
+    SELECT id_metodo_pago INTO cash_target
+    FROM metodos_pago
+    WHERE nombre_metodo = 'EFECTIVO CONTRA ENTREGA'
+       OR UPPER(nombre_metodo) = 'EFECTIVO'
+    ORDER BY CASE WHEN nombre_metodo = 'EFECTIVO CONTRA ENTREGA' THEN 0 ELSE 1 END, id_metodo_pago
+    LIMIT 1;
+
+    IF cash_target IS NOT NULL THEN
+        UPDATE pagos
+        SET id_metodo_pago = cash_target
+        WHERE id_metodo_pago IN (
+            SELECT id_metodo_pago
+            FROM metodos_pago
+            WHERE UPPER(nombre_metodo) = 'EFECTIVO'
+        );
+
+        DELETE FROM metodos_pago
+        WHERE id_metodo_pago <> cash_target
+          AND UPPER(nombre_metodo) = 'EFECTIVO';
+
+        UPDATE metodos_pago
+        SET nombre_metodo = 'EFECTIVO CONTRA ENTREGA',
+            estado = 'ACTIVO'
+        WHERE id_metodo_pago = cash_target;
+    END IF;
+END $$;
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
       Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.nombre_rol
+      FROM roles AS r
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.nombre_metodo
+      FROM metodos_pago AS m
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      WHERE r.nombre_rol = 'CLIENTE'
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      WHERE r.nombre_rol = 'VENDEDOR'
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (9ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
       SELECT EXISTS (
           SELECT 1
-          FROM "Usuarios" AS "u")
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__productId_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__productId_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__productId_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__productId_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__productId_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__productId_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__productId_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__productId_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__productId_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__productId_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__productId_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__productId_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__productId_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__productId_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__productId_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__productId_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[@__seed_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__seed_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__productId_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__productId_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      WHERE r.nombre_rol = 'ADMINISTRADOR'
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__adminRole_IdRol_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_rol = @__adminRole_IdRol_0)
 info: Microsoft.Hosting.Lifetime[14]
       Now listening on: http://localhost:5169
 info: Microsoft.Hosting.Lifetime[0]
@@ -15,226 +461,1538 @@ info: Microsoft.Hosting.Lifetime[0]
       Hosting environment: Development
 info: Microsoft.Hosting.Lifetime[0]
       Content root path: C:\Users\PAOLA\Downloads\Ingenieria Software2\Practica2\Api
-warn: Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware[3]
-      Failed to determine the https port for redirect.
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
-      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
-      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "t"."Nombre"
-      FROM (
-          SELECT DISTINCT "c"."Nombre"
-          FROM "Categorias" AS "c"
-      ) AS "t"
-      ORDER BY "t"."Nombre"
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "t"."Nombre"
-      FROM (
-          SELECT DISTINCT "c"."Nombre"
-          FROM "Categorias" AS "c"
-      ) AS "t"
-      ORDER BY "t"."Nombre"
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "t"."Nombre"
-      FROM (
-          SELECT DISTINCT "c"."Nombre"
-          FROM "Categorias" AS "c"
-      ) AS "t"
-      ORDER BY "t"."Nombre"
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "t"."Nombre"
-      FROM (
-          SELECT DISTINCT "c"."Nombre"
-          FROM "Categorias" AS "c"
-      ) AS "t"
-      ORDER BY "t"."Nombre"
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "t"."Nombre"
-      FROM (
-          SELECT DISTINCT "c"."Nombre"
-          FROM "Categorias" AS "c"
-      ) AS "t"
-      ORDER BY "t"."Nombre"
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
-      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
-      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "t"."Nombre"
-      FROM (
-          SELECT DISTINCT "c"."Nombre"
-          FROM "Categorias" AS "c"
-      ) AS "t"
-      ORDER BY "t"."Nombre"
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
-      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
-      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
-      Received HTTP response headers after 2175.1152ms - 429
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
-      End processing HTTP request after 2186.0347ms - 429
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
-      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
-      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
-      Received HTTP response headers after 2058.2191ms - 429
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
-      End processing HTTP request after 2058.4117ms - 429
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
-      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
-      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
-      Received HTTP response headers after 1516.5639ms - 429
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
-      End processing HTTP request after 1516.7246ms - 429
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
-      Received HTTP response headers after 2275.6154ms - 429
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
-      End processing HTTP request after 2275.789ms - 429
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: Microsoft.EntityFrameworkCore.Database.Command[20101]
-      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
       Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
       Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
-      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
-      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__draft_StoreId_Value_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.id_tienda = @__draft_StoreId_Value_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedName_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__normalizedName_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (5ms) [Parameters=[@p0='?', @p1='?' (DbType = Boolean), @p2='?', @p3='?' (DbType = Int64), @p4='?' (DbType = Int64), @p5='?', @p6='?' (DbType = Decimal), @p7='?' (DbType = Int32), @p8='?'], CommandType='Text', CommandTimeout='30']
+      INSERT INTO productos (descripcion, es_artesanal, estado, id_categoria, id_tienda, nombre_producto, precio, stock, unidad_medida)
+      VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8)
+      RETURNING id_producto;
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@p0='?' (DbType = Boolean), @p1='?' (DbType = Int64), @p2='?'], CommandType='Text', CommandTimeout='30']
+      INSERT INTO producto_imagenes (es_principal, id_producto, url_imagen)
+      VALUES (@p0, @p1, @p2)
+      RETURNING id_imagen;
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
       Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "t"."Nombre"
-      FROM (
-          SELECT DISTINCT "c"."Nombre"
-          FROM "Categorias" AS "c"
-      ) AS "t"
-      ORDER BY "t"."Nombre"
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
       Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "t"."Nombre"
-      FROM (
-          SELECT DISTINCT "c"."Nombre"
-          FROM "Categorias" AS "c"
-      ) AS "t"
-      ORDER BY "t"."Nombre"
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
       Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
-      Received HTTP response headers after 1623.6785ms - 429
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
-      End processing HTTP request after 1623.8964ms - 429
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (46ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (5ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (61ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (5ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
       Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
-      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
-      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija%2C%20Bolivia
-info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
-      Received HTTP response headers after 1623.2766ms - 429
-info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
-      End processing HTTP request after 1623.4357ms - 429
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
       Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (11ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
 info: Microsoft.EntityFrameworkCore.Database.Command[20101]
       Executed DbCommand (4ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
-      SELECT "p"."Id", "p"."Activo", "p"."ArtesanoId", "p"."CategoriaId", "p"."Descripcion", "p"."ImagenUrl", "p"."Latitud", "p"."Longitud", "p"."Nombre", "p"."Precio", "p"."Stock", "a"."Id", "a"."Especialidad", "a"."Latitud", "a"."Longitud", "a"."NombreNegocio", "a"."UsuarioId", "c"."Id", "c"."Nombre"
-      FROM "Productos" AS "p"
-      INNER JOIN "Artesanos" AS "a" ON "p"."ArtesanoId" = "a"."Id"
-      INNER JOIN "Categorias" AS "c" ON "p"."CategoriaId" = "c"."Id"
-      WHERE "p"."Activo"
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (9ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (4ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (0ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (6ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (6ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (14ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (4ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (6ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (21ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (7ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (4ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (70ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (4ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      ORDER BY r.id_rol
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.foto_perfil_url, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      ORDER BY u.id_usuario
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.id_rol
+      FROM usuario_roles AS u
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT d.id_direccion, d.alias, d.ciudad, d.departamento, d.direccion_texto, d.es_principal, d.id_usuario, d.latitud, d.longitud
+      FROM direcciones_usuario AS d
+      ORDER BY d.id_direccion
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      ORDER BY t.id_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      ORDER BY c.id_categoria
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      ORDER BY p.id_producto
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      ORDER BY p.id_imagen
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito, c.estado, c.fecha_creacion, c.id_usuario
+      FROM carritos AS c
+      ORDER BY c.fecha_creacion DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_carrito_detalle, c.cantidad, c.id_carrito, c.id_producto, c.precio_unitario, c.subtotal
+      FROM carrito_detalles AS c
+      ORDER BY c.id_carrito_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido, p.costo_envio, p.estado_pedido, p.fecha_pedido, p.id_usuario, p.subtotal, p.total
+      FROM pedidos AS p
+      ORDER BY p.fecha_pedido DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (26ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_tienda, p.estado_tienda, p.id_pedido, p.id_tienda, p.subtotal_tienda
+      FROM pedido_tiendas AS p
+      ORDER BY p.id_pedido_tienda
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (3ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pedido_detalle, p.cantidad, p.id_pedido_tienda, p.id_producto, p.precio_unitario, p.subtotal
+      FROM pedido_detalles AS p
+      ORDER BY p.id_pedido_detalle
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (4ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.id_metodo_pago, m.descripcion, m.estado, m.nombre_metodo
+      FROM metodos_pago AS m
+      ORDER BY m.id_metodo_pago
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (62ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_pago, p.codigo_qr, p.estado_pago, p.fecha_confirmado, p.fecha_generado, p.id_metodo_pago, p.id_pedido, p.moneda, p.monto, p.observacion, p.referencia_pago
+      FROM pagos AS p
+      ORDER BY p.fecha_generado DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (6ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT e.id_entrega, e.costo_entrega, e.distancia_km, e.estado_entrega, e.id_pedido_tienda, e.tipo_entrega
+      FROM entregas AS e
+      ORDER BY e.id_entrega
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_resena, r.calificacion, r.comentario, r.fecha_resena, r.id_producto, r.id_tienda, r.id_usuario
+      FROM resenas AS r
+      ORDER BY r.id_resena DESC
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (4ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT f.id_favorito, f.id_producto, f.id_usuario
+      FROM favoritos AS f
+      ORDER BY f.id_favorito DESC

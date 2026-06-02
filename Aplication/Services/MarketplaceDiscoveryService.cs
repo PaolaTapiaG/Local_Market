@@ -1,6 +1,7 @@
 using Aplication.Contracts;
 using Aplication.DTOs;
 using Dominio.Entities;
+using Dominio.Utils;
 
 namespace Aplication.Services;
 
@@ -74,12 +75,12 @@ public sealed class MarketplaceDiscoveryService(
 
         return new SearchOrigin(
             new GeoPoint(-21.5355, -64.7296),
-            "Centro de Tarija (ubicacion de demostracion)");
+            "Centro de Tarija (ubicacion de referencia)");
     }
 
     private MarketplaceItemDto BuildMarketplaceItem(Product product, SearchOrigin origin)
     {
-        var distanceKm = CalculateDistanceKm(origin.Point, product.Location);
+        var distanceKm = GeoCalculator.CalculateDistanceKm(origin.Point, product.Location);
         var delivery = deliveryEstimatorService.Estimate(distanceKm, product.SupportsLocalDelivery);
 
         return new MarketplaceItemDto
@@ -113,25 +114,6 @@ public sealed class MarketplaceDiscoveryService(
         var deliveryBonus = item.SupportsLocalDelivery ? -1m : 1m;
         return (decimal)item.DistanceKm + deliveryBonus;
     }
-
-    private static double CalculateDistanceKm(GeoPoint origin, GeoPoint destination)
-    {
-        const double EarthRadiusKm = 6371d;
-
-        var latitudeDelta = DegreesToRadians(destination.Latitude - origin.Latitude);
-        var longitudeDelta = DegreesToRadians(destination.Longitude - origin.Longitude);
-        var originLatitude = DegreesToRadians(origin.Latitude);
-        var destinationLatitude = DegreesToRadians(destination.Latitude);
-
-        var a =
-            Math.Pow(Math.Sin(latitudeDelta / 2d), 2d) +
-            (Math.Cos(originLatitude) * Math.Cos(destinationLatitude) * Math.Pow(Math.Sin(longitudeDelta / 2d), 2d));
-
-        var c = 2d * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1d - a));
-        return EarthRadiusKm * c;
-    }
-
-    private static double DegreesToRadians(double degrees) => degrees * (Math.PI / 180d);
 
     private sealed record SearchOrigin(GeoPoint Point, string Label);
 }

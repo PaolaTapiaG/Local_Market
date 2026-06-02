@@ -1,8 +1,6 @@
-import { useEffect } from 'react'
-import L from 'leaflet'
-import { useMap } from 'react-leaflet'
-import 'leaflet-routing-machine'
-import 'leaflet-routing-machine/dist/leaflet-routing-machine.css'
+import { useEffect, useState } from 'react'
+import { Polyline, useMap } from 'react-leaflet'
+import '../utils/leafletConfig'
 
 type PuntoRuta = {
   lat: number
@@ -14,42 +12,66 @@ type RoutingMapProps = {
   destino: PuntoRuta
 }
 
+type RouteResponse = {
+  routes?: Array<{
+    geometry?: {
+      coordinates?: Array<[number, number]>
+    }
+  }>
+}
+
 export function RoutingMap({ origen, destino }: RoutingMapProps) {
   const map = useMap()
+  const [positions, setPositions] = useState<Array<[number, number]>>([
+    [origen.lat, origen.lng],
+    [destino.lat, destino.lng],
+  ])
 
   useEffect(() => {
-    const routingControl = L.Routing.control({
-      waypoints: [
-        L.latLng(origen.lat, origen.lng),
-        L.latLng(destino.lat, destino.lng),
-      ],
-      routeWhileDragging: false,
-      addWaypoints: false,
-      draggableWaypoints: false,
-      fitSelectedRoutes: true,
-      show: false,
-      createMarker: () => null,
-      router: L.Routing.osrmv1({
-        serviceUrl: 'https://router.project-osrm.org/route/v1',
-        profile: 'driving',
-      }),
-      lineOptions: {
-        styles: [
-          {
-            color: '#7c3aed',
-            weight: 5,
-            opacity: 0.85,
-          },
-        ],
-        extendToWaypoints: true,
-        missingRouteTolerance: 10,
-      },
-    }).addTo(map)
+    const controller = new AbortController()
+    const serviceUrl = `https://router.project-osrm.org/route/v1/driving/${origen.lng},${origen.lat};${destino.lng},${destino.lat}?overview=full&geometries=geojson`
+
+    async function loadRoute() {
+      try {
+        const response = await fetch(serviceUrl, { signal: controller.signal })
+        const data = await response.json() as RouteResponse
+        const coordinates = data.routes?.[0]?.geometry?.coordinates
+        const routePositions = coordinates?.map(([lng, lat]) => [lat, lng] as [number, number])
+
+        if (routePositions && routePositions.length > 1) {
+          setPositions(routePositions)
+          map.fitBounds(routePositions, { padding: [30, 30] })
+          return
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.warn('No se pudo calcular la ruta OSRM, se dibuja una linea de referencia.', error)
+        }
+      }
+
+      const fallbackPositions: Array<[number, number]> = [
+        [origen.lat, origen.lng],
+        [destino.lat, destino.lng],
+      ]
+      setPositions(fallbackPositions)
+      map.fitBounds(fallbackPositions, { padding: [30, 30] })
+    }
+
+    void loadRoute()
 
     return () => {
-      map.removeControl(routingControl)
+      controller.abort()
     }
   }, [destino.lat, destino.lng, map, origen.lat, origen.lng])
 
-  return null
+  return (
+    <Polyline
+      pathOptions={{
+        color: '#7c3aed',
+        opacity: 0.85,
+        weight: 5,
+      }}
+      positions={positions}
+    />
+  )
 }

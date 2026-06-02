@@ -9,25 +9,20 @@ namespace Api.Controllers;
 public sealed class MarketplaceController(IMarketplaceDiscoveryService marketplaceDiscoveryService) : ControllerBase
 {
     [HttpGet("productos-cercanos")]
-    [HttpGet("~/api/marketplace/nearby-products")]
     public async Task<ActionResult<MarketplaceSearchResponse>> ObtenerProductosCercanos(
         [FromQuery(Name = "direccion")] string? direccion,
-        [FromQuery(Name = "address")] string? address,
         [FromQuery(Name = "categoria")] string? categoria,
-        [FromQuery(Name = "category")] string? category,
         [FromQuery(Name = "latitud")] double? latitud,
-        [FromQuery(Name = "latitude")] double? latitude,
         [FromQuery(Name = "longitud")] double? longitud,
-        [FromQuery(Name = "longitude")] double? longitude,
         CancellationToken cancellationToken)
     {
         var response = await marketplaceDiscoveryService.SearchNearbyAsync(
             new MarketplaceSearchRequest
             {
-                Address = direccion ?? address,
-                Category = categoria ?? category,
-                Latitude = latitud ?? latitude,
-                Longitude = longitud ?? longitude
+                Address = direccion,
+                Category = categoria,
+                Latitude = latitud,
+                Longitude = longitud
             },
             cancellationToken);
 
@@ -35,7 +30,6 @@ public sealed class MarketplaceController(IMarketplaceDiscoveryService marketpla
     }
 
     [HttpGet("categorias")]
-    [HttpGet("~/api/marketplace/categories")]
     public async Task<ActionResult<IReadOnlyCollection<string>>> ObtenerCategorias(CancellationToken cancellationToken)
     {
         var categories = await marketplaceDiscoveryService.GetCategoriesAsync(cancellationToken);

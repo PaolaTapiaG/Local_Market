@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Net.Http.Json;
+using Aplication;
 using Aplication.Contracts;
 using Dominio.Entities;
 using Infraestructura.Options;
 using Microsoft.Extensions.Options;
+using static Aplication.DomainConstants;
 
 namespace Infraestructura.Services;
 
@@ -48,7 +50,9 @@ public sealed class NominatimGeolocationService(
 
     private static GeoPoint ResolveFallback(string address)
     {
-        return new GeoPoint(-21.5355, -64.7296);
+        return new GeoPoint(
+            (double)DefaultCoordinates.TarijaLatitude,
+            (double)DefaultCoordinates.TarijaLongitude);
     }
 
     private sealed class NominatimPlace

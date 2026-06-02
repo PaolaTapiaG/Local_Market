@@ -1,6 +1,6 @@
 import { Button, Field, inputClassName, cx } from './ui'
 
-type BarraBusquedaMarketplaceProps = {
+export interface MarketplaceSearchBarProps {
   direccion: string
   categoria: string
   categorias: string[]
@@ -9,14 +9,14 @@ type BarraBusquedaMarketplaceProps = {
   onBuscar: () => void
 }
 
-export function BarraBusquedaMarketplace({
+export function MarketplaceSearchBar({
   direccion,
   categoria,
   categorias,
   onCambiarDireccion,
   onCambiarCategoria,
   onBuscar,
-}: BarraBusquedaMarketplaceProps) {
+}: MarketplaceSearchBarProps) {
   return (
     <div className="rounded-2xl border-2 border-purple-200/40 bg-white/95 p-6 shadow-lg shadow-purple-600/10 backdrop-blur">
       <div className="grid gap-5 lg:grid-cols-[2fr_1fr_auto]">
@@ -56,5 +56,3 @@ export function BarraBusquedaMarketplace({
     </div>
   )
 }
-
-export const MarketplaceSearchBar = BarraBusquedaMarketplace

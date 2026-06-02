@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="700" viewBox="0 0 900 700">
+  <defs>
+    <linearGradient id="fondo" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#7c2d12"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+    <pattern id="tejido" width="70" height="70" patternUnits="userSpaceOnUse">
+      <rect width="70" height="70" fill="#b45309"/>
+      <path d="M0 18h70M0 52h70M18 0v70M52 0v70" stroke="#fde68a" stroke-width="8" opacity=".75"/>
+      <path d="M0 35h70M35 0v70" stroke="#7c2d12" stroke-width="6" opacity=".55"/>
+    </pattern>
+  </defs>
+  <rect width="900" height="700" fill="url(#fondo)"/>
+  <rect x="90" y="90" width="720" height="520" rx="38" fill="url(#tejido)" stroke="#451a03" stroke-width="16"/>
+  <path d="M120 180h660M120 350h660M120 520h660" stroke="#fef3c7" stroke-width="22" opacity=".75"/>
+  <path d="M210 110v480M450 110v480M690 110v480" stroke="#92400e" stroke-width="18" opacity=".75"/>
+  <text x="450" y="650" text-anchor="middle" font-family="Arial" font-size="42" font-weight="700" fill="#fff7ed">Manta andina</text>
+</svg>

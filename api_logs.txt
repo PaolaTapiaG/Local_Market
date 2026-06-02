@@ -1,0 +1,415 @@
+Usando la configuración de inicio de Api\Properties\launchSettings.json...
+Compilando...
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (89ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT CASE WHEN COUNT(*) = 0 THEN FALSE ELSE TRUE END
+FROM pg_class AS cls
+JOIN pg_namespace AS ns ON ns.oid = cls.relnamespace
+WHERE
+        cls.relkind IN ('r', 'v', 'm', 'f', 'p') AND
+        ns.nspname NOT IN ('pg_catalog', 'information_schema') AND
+        -- Exclude tables which are members of PG extensions
+        NOT EXISTS (
+            SELECT 1 FROM pg_depend WHERE
+                classid=(
+                    SELECT cls.oid
+                    FROM pg_class AS cls
+                             JOIN pg_namespace AS ns ON ns.oid = cls.relnamespace
+                    WHERE relname='pg_class' AND ns.nspname='pg_catalog'
+                ) AND
+                objid=cls.oid AND
+                deptype IN ('e', 'x')
+        )
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (13ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      ALTER TABLE usuarios
+ADD COLUMN IF NOT EXISTS password_hash VARCHAR(128) NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS sesiones_usuario (
+    id_sesion BIGSERIAL PRIMARY KEY,
+    id_usuario BIGINT NOT NULL REFERENCES usuarios(id_usuario) ON DELETE CASCADE,
+    token_sesion VARCHAR(160) NOT NULL UNIQUE,
+    rol_activo VARCHAR(50) NOT NULL,
+    fecha_inicio TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_expiracion TIMESTAMP NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'ACTIVA',
+    CONSTRAINT chk_sesion_estado CHECK (estado IN ('ACTIVA', 'CERRADA', 'EXPIRADA'))
+);
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (5ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.nombre_rol
+      FROM roles AS r
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT m.nombre_metodo
+      FROM metodos_pago AS m
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      WHERE r.nombre_rol = 'CLIENTE'
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      WHERE r.nombre_rol = 'VENDEDOR'
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (12ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__normalizedEmail_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT u.id_usuario, u.apellidos, u.email, u.estado, u.fecha_registro, u.nombres, u.password_hash, u.telefono
+      FROM usuarios AS u
+      WHERE u.email = @__normalizedEmail_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__user_IdUsuario_0='?' (DbType = Int64), @__role_IdRol_1='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_usuario = @__user_IdUsuario_0 AND u.id_rol = @__role_IdRol_1)
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT t.id_tienda, t.ciudad, t.departamento, t.descripcion, t.direccion_texto, t.estado, t.id_usuario, t.latitud, t.longitud, t.nombre_tienda, t.telefono_contacto
+      FROM tiendas AS t
+      WHERE t.nombre_tienda = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT c.id_categoria, c.descripcion, c.estado, c.nombre_categoria
+      FROM categorias AS c
+      WHERE c.nombre_categoria = @__name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[@__product_IdProducto_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__product_IdProducto_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__product_IdProducto_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__product_IdProducto_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__product_IdProducto_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__product_IdProducto_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__product_IdProducto_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__product_IdProducto_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__product_IdProducto_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__product_IdProducto_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__product_IdProducto_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__product_IdProducto_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__product_IdProducto_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__product_IdProducto_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (2ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__product_IdProducto_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__product_IdProducto_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__demo_Name_0='?'], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_producto, p.descripcion, p.es_artesanal, p.estado, p.id_categoria, p.id_tienda, p.nombre_producto, p.precio, p.stock, p.unidad_medida
+      FROM productos AS p
+      WHERE p.nombre_producto = @__demo_Name_0
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__product_IdProducto_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT p.id_imagen, p.es_principal, p.id_producto, p.url_imagen
+      FROM producto_imagenes AS p
+      WHERE p.id_producto = @__product_IdProducto_0 AND p.es_principal
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+      SELECT r.id_rol, r.descripcion, r.nombre_rol
+      FROM roles AS r
+      WHERE r.nombre_rol = 'ADMINISTRADOR'
+      LIMIT 1
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[@__adminRole_IdRol_0='?' (DbType = Int64)], CommandType='Text', CommandTimeout='30']
+      SELECT EXISTS (
+          SELECT 1
+          FROM usuario_roles AS u
+          WHERE u.id_rol = @__adminRole_IdRol_0)
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://localhost:5169
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Development
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: C:\Users\PAOLA\Downloads\Ingenieria Software2\Practica2\Api
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[100]
+      Start processing HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[100]
+      Sending HTTP request GET https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Plaza%20Luis%20de%20Fuentes%2C%20Tarija
+info: System.Net.Http.HttpClient.IGeolocationService.ClientHandler[101]
+      Received HTTP response headers after 412.2271ms - 200
+info: System.Net.Http.HttpClient.IGeolocationService.LogicalHandler[101]
+      End processing HTTP request after 433.0252ms - 200
+fail: Microsoft.AspNetCore.Diagnostics.DeveloperExceptionPageMiddleware[1]
+      An unhandled exception has occurred while executing the request.
+      System.InvalidOperationException: The LINQ expression 'DbSet<ProductoPgRegistro>()
+          .Join(
+              inner: DbSet<TiendaPgRegistro>(), 
+              outerKeySelector: p => (object)p.IdTienda, 
+              innerKeySelector: t => (object)t.IdTienda, 
+              resultSelector: (p, t) => new TransparentIdentifier<ProductoPgRegistro, TiendaPgRegistro>(
+                  Outer = p, 
+                  Inner = t
+              ))
+          .Join(
+              inner: DbSet<CategoriaPgRegistro>(), 
+              outerKeySelector: ti => (object)ti.Outer.IdCategoria, 
+              innerKeySelector: c => (object)c.IdCategoria, 
+              resultSelector: (ti, c) => new TransparentIdentifier<TransparentIdentifier<ProductoPgRegistro, TiendaPgRegistro>, CategoriaPgRegistro>(
+                  Outer = ti, 
+                  Inner = c
+              ))
+          .LeftJoin(
+              inner: DbSet<ProductoImagenPgRegistro>()
+                  .Where(p0 => p0.EsPrincipal), 
+              outerKeySelector: ti0 => (object)ti0.Outer.Outer.IdProducto, 
+              innerKeySelector: p0 => (object)p0.IdProducto, 
+              resultSelector: (ti0, p0) => new TransparentIdentifier<TransparentIdentifier<TransparentIdentifier<ProductoPgRegistro, TiendaPgRegistro>, CategoriaPgRegistro>, ProductoImagenPgRegistro>(
+                  Outer = ti0, 
+                  Inner = p0
+              ))
+          .Where(ti1 => ti1.Outer.Outer.Outer.Estado == "DISPONIBLE" && ti1.Outer.Outer.Inner.Estado == "ACTIVA")
+          .OrderBy(ti1 => new ProductProjection(
+              ti1.Outer.Outer.Outer, 
+              ti1.Outer.Outer.Inner, 
+              ti1.Outer.Inner, 
+              ti1.Inner
+          ).Product.NombreProducto)' could not be translated. Either rewrite the query in a form that can be translated, or switch to client evaluation explicitly by inserting a call to 'AsEnumerable', 'AsAsyncEnumerable', 'ToList', or 'ToListAsync'. See https://go.microsoft.com/fwlink/?linkid=2101038 for more information.
+         at Microsoft.EntityFrameworkCore.Query.QueryableMethodTranslatingExpressionVisitor.Translate(Expression expression)
+         at Microsoft.EntityFrameworkCore.Query.RelationalQueryableMethodTranslatingExpressionVisitor.Translate(Expression expression)
+         at Microsoft.EntityFrameworkCore.Query.QueryCompilationContext.CreateQueryExecutor[TResult](Expression query)
+         at Microsoft.EntityFrameworkCore.Storage.Database.CompileQuery[TResult](Expression query, Boolean async)
+         at Microsoft.EntityFrameworkCore.Query.Internal.QueryCompiler.CompileQueryCore[TResult](IDatabase database, Expression query, IModel model, Boolean async)
+         at Microsoft.EntityFrameworkCore.Query.Internal.QueryCompiler.<>c__DisplayClass12_0`1.<ExecuteAsync>b__0()
+         at Microsoft.EntityFrameworkCore.Query.Internal.CompiledQueryCache.GetOrAddQuery[TResult](Object cacheKey, Func`1 compiler)
+         at Microsoft.EntityFrameworkCore.Query.Internal.QueryCompiler.ExecuteAsync[TResult](Expression query, CancellationToken cancellationToken)
+         at Microsoft.EntityFrameworkCore.Query.Internal.EntityQueryProvider.ExecuteAsync[TResult](Expression expression, CancellationToken cancellationToken)
+         at Microsoft.EntityFrameworkCore.Query.Internal.EntityQueryable`1.GetAsyncEnumerator(CancellationToken cancellationToken)
+         at System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable`1.GetAsyncEnumerator()
+         at Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync[TSource](IQueryable`1 source, CancellationToken cancellationToken)
+         at Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToArrayAsync[TSource](IQueryable`1 source, CancellationToken cancellationToken)
+         at Infraestructura.Repositories.EfMarketplaceRepository.GetProductsAsync(CancellationToken cancellationToken) in C:\Users\PAOLA\Downloads\Ingenieria Software2\Practica2\Infraestructura\Repositories\EfMarketplaceRepository.cs:line 12
+         at Aplication.Services.MarketplaceDiscoveryService.SearchNearbyAsync(MarketplaceSearchRequest request, CancellationToken cancellationToken) in C:\Users\PAOLA\Downloads\Ingenieria Software2\Practica2\Aplication\Services\MarketplaceDiscoveryService.cs:line 18
+         at Api.Controllers.MarketplaceController.ObtenerProductosCercanos(String direccion, String categoria, Nullable`1 latitud, Nullable`1 longitud, CancellationToken cancellationToken) in C:\Users\PAOLA\Downloads\Ingenieria Software2\Practica2\Api\Controllers\MarketplaceController.cs:line 19
+         at lambda_method364(Closure, Object)
+         at Microsoft.AspNetCore.Mvc.Infrastructure.ActionMethodExecutor.AwaitableObjectResultExecutor.Execute(ActionContext actionContext, IActionResultTypeMapper mapper, ObjectMethodExecutor executor, Object controller, Object[] arguments)
+         at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker.<InvokeActionMethodAsync>g__Awaited|12_0(ControllerActionInvoker invoker, ValueTask`1 actionResultValueTask)
+         at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker.<InvokeNextActionFilterAsync>g__Awaited|10_0(ControllerActionInvoker invoker, Task lastTask, State next, Scope scope, Object state, Boolean isCompleted)
+         at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker.Rethrow(ActionExecutedContextSealed context)
+         at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker.Next(State& next, Scope& scope, Object& state, Boolean& isCompleted)
+         at Microsoft.AspNetCore.Mvc.Infrastructure.ControllerActionInvoker.<InvokeInnerFilterAsync>g__Awaited|13_0(ControllerActionInvoker invoker, Task lastTask, State next, Scope scope, Object state, Boolean isCompleted)
+         at Microsoft.AspNetCore.Mvc.Infrastructure.ResourceInvoker.<InvokeFilterPipelineAsync>g__Awaited|20_0(ResourceInvoker invoker, Task lastTask, State next, Scope scope, Object state, Boolean isCompleted)
+         at Microsoft.AspNetCore.Mvc.Infrastructure.ResourceInvoker.<InvokeAsync>g__Awaited|17_0(ResourceInvoker invoker, Task task, IDisposable scope)
+         at Microsoft.AspNetCore.Mvc.Infrastructure.ResourceInvoker.<InvokeAsync>g__Awaited|17_0(ResourceInvoker invoker, Task task, IDisposable scope)
+         at Microsoft.AspNetCore.Authorization.AuthorizationMiddleware.Invoke(HttpContext context)
+         at Swashbuckle.AspNetCore.SwaggerUI.SwaggerUIMiddleware.Invoke(HttpContext httpContext)
+         at Swashbuckle.AspNetCore.Swagger.SwaggerMiddleware.Invoke(HttpContext httpContext, ISwaggerProvider swaggerProvider)
+         at Microsoft.AspNetCore.Authentication.AuthenticationMiddleware.Invoke(HttpContext context)
+         at Microsoft.AspNetCore.Diagnostics.DeveloperExceptionPageMiddlewareImpl.Invoke(HttpContext context)

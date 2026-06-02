@@ -5,6 +5,7 @@ public sealed class PaymentOrder
     public required string CustomerName { get; init; }
     public required string CustomerEmail { get; init; }
     public required string CustomerAddress { get; init; }
+    public required string CustomerPhone { get; init; }
     public required string ProductName { get; init; }
     public required string VendorName { get; init; }
     public required string DeliveryMode { get; init; }
